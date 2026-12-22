@@ -27,7 +27,9 @@ from assetto_corsa_gym.common.logger import Logger
 import assetto_corsa_gym.common.misc as misc
 from clean_SAC import CleanSAC
 from assetto_corsa_gym.algorithm.discor.discor.agent import Agent
-from visual_processing.fixation_locator import UnbiasedSaliencyEngine, DrivingAssistedSpectralResidualSaliencyEngine
+from visual_processing.fixation_locator import UnbiasedSaliencyEngine, DrivingAssistedSpectralResidualSaliencyEngine, FineGrainedSaliencyEngine, build_saliency_engine
+
+import random
 
 # import common.logging_config as logging_config
 # from common.logger import Logger
@@ -43,10 +45,10 @@ def parse_args():
     
     parser = argparse.ArgumentParser(description="Active Vision SAC Training for Assetto Corsa")
     
-    parser.add_argument("--config", default="config.yml", type=str, help="Path to configuration file")
-    parser.add_argument("--load_path", type=str, default=None, help="Path to load a saved checkpoint")
-    parser.add_argument("--test", action="store_true", help="Run in evaluation mode")
-    parser.add_argument("overrides", nargs=argparse.REMAINDER, help="Override config key=value")
+    parser.add_argument("--config", default = "config.yml", type = str, help = "Path to configuration file")
+    parser.add_argument("--load_path", type = str, default = None, help = "Path to load a saved checkpoint")
+    parser.add_argument("--test", action = "store_true", help = "Run in evaluation mode")
+    parser.add_argument("overrides", nargs = argparse.REMAINDER, help = "Override config key=value")
     
     args = parser.parse_args()
     
@@ -100,6 +102,30 @@ class ConsoleTableSummary:
         print(f" {'Mean Q-Value':<25} | {mean_q:<22.3f} | {'Entropy Alpha':<16}: {alpha:.4f}")
         print("=" * 80 + "\n")
 
+
+
+def set_global_seed(seed: int, deterministic_cudnn: bool = True):
+    
+    """
+    Seeds Python, NumPy, and PyTorch RNGs for reproducible RL runs.
+    """
+    
+    os.environ["PYTHONHASHSEED"] = str(seed)
+    random.seed(seed)
+    
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    
+    if torch.cuda.is_available():
+        
+        torch.cuda.manual_seed(seed)
+        torch.cuda.manual_seed_all(seed)
+        
+    
+    if deterministic_cudnn:
+        
+        torch.backends.cudnn.deterministic = True
+        torch.backends.cudnn.benchmark = False
 
 
 class ActiveVisionAgent(Agent):
@@ -167,8 +193,10 @@ class ActiveVisionAgent(Agent):
                 self.save(checkpoint_dir, save_buffer = False)
                 
 
-            #Periodic Active Vision Preview Logging (every 100 steps)
-            if self.tb_logger and self._steps % 100 == 0:
+            #Periodic Active Vision Preview Logging (every 5000 steps)
+            #to prevent massive log files (one run resulted in 7.04GB).
+            # Saving every 5,000 steps should result in at most 400 image snapshots across 2M steps (~=80MB)
+            if self.tb_logger and self._steps % 5000 == 0:
                 
                 self.tb_logger.log_vision_pipeline(
                     step=self._steps,
@@ -228,13 +256,25 @@ def main():
     config = OmegaConf.load(args.config)
     cli_conf = OmegaConf.from_dotlist(args.overrides)
     config = OmegaConf.merge(config, cli_conf)
+    
+    #Apply global seed before instantiation of the environment, algo, or agent
+    seed = int(config.seed)
+    deterministic_cudnn = bool(config.get("deterministic_cudnn", True))
+    set_global_seed(seed, deterministic_cudnn = deterministic_cudnn)
 
     #Setup experiment output directory
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    work_dir = os.path.abspath(f"data/outputs/active_vision_{timestamp}")
+    
+    sal_name = str(config.Vision.saliency.name).lower()
+    work_dir = os.path.abspath(f"data/outputs/av_{sal_name}_seed_{seed}_{timestamp}")
     
     os.makedirs(work_dir, exist_ok=True)
     config.work_dir = work_dir
+    
+    logger.info(f"Global seed has been set to: {seed}")
+    
+    OmegaConf.save(config, os.path.join(work_dir, "config_resolved.yaml"))
+    
     
     # tb_dir = os.path.join(config.work_dir, "tb_logs")
     tb_logger = ActiveVisionTBLogger(run_dir = config.work_dir)
@@ -245,8 +285,21 @@ def main():
     misc.get_system_info()
 
     #Instantiate custom Active Vision Environment
+    vision_cfg = OmegaConf.to_container(config.Vision, resolve = True)
+    sal_cfg = vision_cfg["saliency"]
+    
+    saliency_engine = build_saliency_engine(name = sal_cfg["name"], params = sal_cfg.get("params", {}))
+    
     logger.info("Instantiating AssettoCorsaActiveVisionEnv (Active Vision Foveated Pipeline)...")
-    env = AssettoCorsaActiveVisionEnv(config = config.AssettoCorsa, crop_size = 96, send_reset_on_start = True, visual_refresh_ms = 100.0)
+    logger.info(f"Using saliency engine: {sal_cfg['name']} | params = {sal_cfg.get('params', {})}")
+    
+    env = AssettoCorsaActiveVisionEnv(
+        config = config.AssettoCorsa, 
+        crop_size = vision_cfg.get("crop_size", 96),
+        send_reset_on_start = True, 
+        visual_refresh_ms = vision_cfg.get("visual_refresh_ms", 100.0),
+        saliency_engine = saliency_engine,
+    )
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     logger.info(f"Using device for SAC Policy & Q-Networks: {device}")
@@ -285,6 +338,9 @@ def main():
         wandb_logger = wandb_logger,
         tb_logger = tb_logger
     )
+    
+    #As Agent.__init__ overwrites the seed via test_env.seed, restore it here
+    env.seed(seed)
 
     #Checkpoint loading or training start 
     

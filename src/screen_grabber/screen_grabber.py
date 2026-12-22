@@ -2,88 +2,142 @@ import cv2
 import mss
 import numpy as np
 import pygetwindow as gw
-import matplotlib.pyplot as plt
+from typing import Optional
 
 
 class DirectWindowGrabber:
-    """Bypasses AssettoCorsaGym's shared-memory dual_buffer by grabbing
-
-    the 'Assetto Corsa' window directly from Windows desktop memory.
+    
+    """
+    Grabs BGR frames directly from the Assetto Corsa window using mss.
     """
 
     def __init__(
         self,
         window_title: str = "Assetto Corsa",
-        target_width: int = 320,
-        target_height: int = 240,
+        target_width: int = 640,
+        target_height: int = 480,
+        title_bar_offset: int = 31,
+        border_offset: int = 8,
+        fallback_to_primary: bool = False,
     ):
         self.window_title = window_title
-        self.target_width = target_width
-        self.target_height = target_height
+        self.target_width = int(target_width)
+        
+        self.target_height = int(target_height)
+        self.title_bar_offset = int(title_bar_offset)
+        
+        self.border_offset = int(border_offset)
+        self.fallback_to_primary = fallback_to_primary
+
         self.sct = mss.mss()
         self.win = self._find_window()
+        self.action_dim = 3 
+        
+        
 
-    def _find_window(self):
+    def _find_window(self) -> Optional[gw.Win32Window]:
+        
+        """
+        Prefer an exact title match so folders or Content Manager aren't grabbed.
+        """
         
         windows = gw.getWindowsWithTitle(self.window_title)
-        
+        exact_matches = []
+        partial_matches = []
+
         for w in windows:
+            title = w.title.strip()
             
-            # Match the actual game simulator window (avoiding Content Manager or folders)
-            if w.title.strip() == "Assetto Corsa" or "Assetto Corsa" in w.title:
-                if w.width > 100 and w.height > 100:
-                    return w
+            if w.isMinimized or w.width <= 200 or w.height <= 200:
+                continue
+            
+            if title == self.window_title:
+                exact_matches.append(w)
                 
+            elif self.window_title in title:
+                partial_matches.append(w)
+
+
+        if exact_matches:
+            return exact_matches[0]
+        
+        if partial_matches:
+            return partial_matches[0]
+        
+        return None
+
+
+    def _get_monitor_region(self) -> dict:
+        
+        if self.win is None or self.win.isMinimized:
+            self.win = self._find_window()
+
+        if self.win is not None:
+            
+            try:
+                return {
+                    "top": max(0, int(self.win.top) + self.title_bar_offset),
+                    "left": max(0, int(self.win.left) + self.border_offset),
+                    "width": max(1, int(self.win.width) - (2 * self.border_offset)),
+                    "height": max(
+                        1,
+                        int(self.win.height) - self.title_bar_offset - self.border_offset,
+                    ),
+                }
+                
+            except gw.PyGetWindowException:
+                
+                # Window handle went stale (e.g., simulator restarted)
+                self.win = self._find_window()
+                
+                if self.win is not None:
+                    return {
+                        "top": max(0, int(self.win.top) + self.title_bar_offset),
+                        "left": max(0, int(self.win.left) + self.border_offset),
+                        "width": max(1, int(self.win.width) - (2 * self.border_offset)),
+                        "height": max(
+                            1,
+                            int(self.win.height) - self.title_bar_offset - self.border_offset,
+                        ),
+                    }
+
+        if self.fallback_to_primary:
+            return self.sct.monitors[1]
+
         raise RuntimeError(
-            f"Could not find running window titled '{self.window_title}'. "
-            "Make sure Assetto Corsa is on track in Windowed mode!"
+            f"Could not find an active, unminimised window titled '{self.window_title}'. "
+            "Make sure Assetto Corsa is running on track in Windowed mode."
         )
+        
 
     def grab_bgr(self) -> np.ndarray:
         
-        """Captures the AC window and returns a (target_height, target_width, 3) BGR array."""
+        """
+        Captures the AC window and returns a contiguous (H, W, 3) uint8 BGR array.
+        """
         
-        # Crop out the Windows title bar (top 31px) and window border (8px left/right)
-        monitor = {
-            "top": self.win.top + 31,
-            "left": self.win.left + 8,
-            "width": max(1, self.win.width - 16),
-            "height": max(1, self.win.height - 39),
-        }
-        
+        monitor = self._get_monitor_region()
         sct_img = self.sct.grab(monitor)
-        # mss returns BGRA; slice [:, :, :3] for standard 3-channel BGR
+
+        # Slice BGRA -> BGR and guarantee contiguous uint8 memory for OpenCV
+        frame = np.ascontiguousarray(np.asarray(sct_img, dtype=np.uint8)[:, :, :3])
+
+        if (frame.shape[1], frame.shape[0]) != (self.target_width, self.target_height):
+            frame = cv2.resize(
+                frame,
+                (self.target_width, self.target_height),
+                interpolation=cv2.INTER_AREA,
+            )
+
+        return frame
+
+
+    def close(self):
         
-        img_bgr = np.array(sct_img)[:, :, :3]
-        img_bgr = cv2.resize(img_bgr, (self.target_width, self.target_height), interpolation=cv2.INTER_AREA,)
+        """
+        Release mss screen capture resources.
+        """
         
-        return img_bgr
-    
-
-
-# === Example AC Gym plugin for the grabber, based off of the jupyter notebook script === 
-    
-# grabber = DirectWindowGrabber(target_width=320, target_height=240)
-
-# env.reset()
-
-# for i in range(100):
-#     steer = 0.1 if (i % 2 == 0) else -0.1
-#     # Pass 0.5 for throttle so relative actions quickly press the gas pedal
-#     env.client.respond_to_server()
-#     action = np.array([steer, 0.5, -1.0])
-#     next_state, reward, done, info = env.step(action)
-
-#     # Every 25 steps (once per second), grab and display the live game frame!
-#     if i % 25 == 0:
-#         frame_bgr = grabber.grab_bgr()
-#         plt.figure(figsize=(5, 4))
-#         plt.imshow(cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB))
-#         plt.title(f"Step {i} | Speed: {env.state['speed']*3.6:.1f} km/h")
-#         plt.axis("off")
-#         plt.show()
-
-#     if done:
-#         break
-
-# env.recover_car()
+        if getattr(self, "sct", None) is not None:
+            self.sct.close()
+            self.sct = None

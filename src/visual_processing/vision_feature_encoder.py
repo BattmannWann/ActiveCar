@@ -14,7 +14,7 @@ class FovealVisionEncoder(nn.Module):
     def __init__(self, device: torch.device):
 
         super().__init__()
-        self.device = device
+        self.device = device or torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
         resnet = models.resnet18(weights = models.ResNet18_Weights.DEFAULT)
 

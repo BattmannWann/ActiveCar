@@ -19,61 +19,62 @@ from AssettoCorsaEnv.ac_client import Client
 from visual_processing.vision_feature_encoder import FovealVisionEncoder
 from visual_processing.foveal_extractor import FovealExtractor
 from visual_processing.fixation_locator import UnbiasedSaliencyEngine, DrivingAssistedSpectralResidualSaliencyEngine
+from screen_grabber.screen_grabber import DirectWindowGrabber
 
-
-class DirectWindowGrabber:
+# class DirectWindowGrabber:
     
-    """
-    Grabs frames directly from the Assetto Corsa window using mss.
-    """
+#     """
+#     Grabs frames directly from the Assetto Corsa window using mss.
+#     """
 
-    def __init__(self, window_title: str = "Assetto Corsa", target_width: int = 320, target_height: int = 240):
+#     def __init__(self, window_title: str = "Assetto Corsa", target_width: int = 640, target_height: int = 480):
         
-        self.window_title = window_title
-        self.target_width = target_width
-        self.target_height = target_height
+#         self.window_title = window_title
+#         self.target_width = target_width
+#         self.target_height = target_height
         
-        self.sct = mss.MSS()
-        self.win = self._find_window()
+#         self.sct = mss.MSS()
+#         self.win = self._find_window()
         
-        self.action_dim = 3
+#         self.action_dim = 3
         
 
-    def _find_window(self):
+#     def _find_window(self):
         
-        windows = gw.getWindowsWithTitle(self.window_title)
+#         windows = gw.getWindowsWithTitle(self.window_title)
         
-        for w in windows:
-            if ("Assetto Corsa" in w.title) and w.width > 200 and w.height > 200:
-                return w
+#         for w in windows:
+#             if ("Assetto Corsa" in w.title) and w.width > 200 and w.height > 200:
+#                 return w
             
-        return None
+#         return None
 
 
-    def grab_bgr(self) -> np.ndarray:
+#     def grab_bgr(self) -> np.ndarray:
         
-        if self.win is not None:
+#         if self.win is not None:
             
-            # Crop title bar and window padding
-            monitor = {
-                "top": self.win.top + 31,
-                "left": self.win.left + 8,
-                "width": max(1, self.win.width - 16),
-                "height": max(1, self.win.height - 39),
-            }
+#             # Crop title bar and window padding
+#             monitor = {
+#                 "top": self.win.top + 31,
+#                 "left": self.win.left + 8,
+#                 "width": max(1, self.win.width - 16),
+#                 "height": max(1, self.win.height - 39),
+#             }
             
-        else:
-            monitor = self.sct.monitors[1]
+#         else:
+#             monitor = self.sct.monitors[1]
 
-        sct_img = self.sct.grab(monitor)
-        frame = np.array(sct_img)[:, :, :3]
+#         sct_img = self.sct.grab(monitor)
+#         frame = np.array(sct_img)[:, :, :3]
         
-        return cv2.resize(frame, (self.target_width, self.target_height), interpolation=cv2.INTER_AREA)
+#         return cv2.resize(frame, (self.target_width, self.target_height), interpolation=cv2.INTER_AREA)
 
 
 class AssettoCorsaActiveVisionEnv(gym.Env):
     
-    """Clean custom Gym environment for Assetto Corsa Active Vision.
+    """
+    Clean custom Gym environment for Assetto Corsa Active Vision.
 
     Action Space: Box(3,) -> [steer (-1 to 1), acc (-1 to 1), brake (-1 to 1)]
     Observation Space: Box(514,) -> [512-d ResNet-18 foveal features, norm_x, norm_y]
@@ -116,27 +117,31 @@ class AssettoCorsaActiveVisionEnv(gym.Env):
         self.encoder = FovealVisionEncoder(device = None)  # Auto-selects CUDA
 
         # Action: [steer, throttle, brake]
-        self.action_space = Box(low=np.array([-1.0, -1.0, -1.0], dtype=np.float32), high=np.array([1.0, 1.0, 1.0], dtype=np.float32), dtype=np.float32)
+        self.action_space = Box(low = np.array([-1.0, -1.0, -1.0], dtype = np.float32), high = np.array([1.0, 1.0, 1.0], dtype = np.float32), dtype = np.float32)
 
-        # Observation: 512 visual latent features + 2 normalized gaze coordinates
+        # Observation: 512 visual latent features + 2 normalised gaze coordinates
         self.observation_space = Box(
-            low=-np.inf,
-            high=np.inf,
-            shape=(self.encoder.output_dim,),
-            dtype=np.float32,
+            low = -np.inf,
+            high = np.inf,
+            shape = (self.encoder.output_dim,),
+            dtype = np.float32,
         )
 
         # Telemetry & debug caching
         self.latest_frame_rgb = None
         self.latest_heatmap = None
+        
         self.latest_gaze = (0, 0)
         self.latest_crop = None
+        
         self._cached_obs = None
         self._last_vis_time = 0.0
+        
         self._shift_pulse_count = 0 
         self.action_dim = 3
         
         self._max_episode_steps = int(getattr(config, "max_episode_py_time", 120.0) *  getattr(config, "ego_sampling_freq", 25))
+        
         
         if self.render_crop:
             
@@ -161,7 +166,7 @@ class AssettoCorsaActiveVisionEnv(gym.Env):
             peak_x, peak_y = self.saliency_engine.get_peak_salient_point(heatmap)
             crop_rgb, gaze_coords = self.cropper.extract(frame_rgb, peak_x, peak_y)
 
-            # Update cache for visualization
+            # Update cache for visualisation
             self.latest_frame_rgb = frame_rgb
             self.latest_heatmap = heatmap
             self.latest_gaze = (peak_x, peak_y)
@@ -208,7 +213,9 @@ class AssettoCorsaActiveVisionEnv(gym.Env):
 
     def reset(self) -> np.ndarray:
         
-        """Resets car position back to the track spawn point and clears controls."""
+        """
+        Resets car position back to the track spawn point and clears controls.
+        """
         
         if self.send_reset_on_start:
             
@@ -267,7 +274,7 @@ class AssettoCorsaActiveVisionEnv(gym.Env):
             1. No Ideal Line Imposed on the Agent: This means that the agent receives NO feedback about whether it is in the middle of the track, hugging the kerb,
             or taking an unconventional geometric line. It only knows that metres gained along the track circuit is GOOD and leaving the track is BAD
             
-            2. Naturally Enforces Breaking: If the car carries too much speed and flies off at Turn 1, the episode will terminate with a -2.0 penalty, cutting off
+            2. Naturally Enforces Breaking: If the car carries too much speed and flies off at Turn 1, the episode will terminate with a -1.0 penalty, cutting off
             thousands of potential future progression rewards. This enables the Q-function the chance to learn to trade off the brief speed drop of braking
             in exchange for continuing down the track to collect downstream rewards
             
@@ -276,7 +283,7 @@ class AssettoCorsaActiveVisionEnv(gym.Env):
         """
         
         current_lap_distance = float(state_dict.get("LapDist", 0.0))
-        track_length = float(state_dict.get("track_length", 4655.0)) #e.g., have the standard as the Barcelona GP track
+        track_length = float(state_dict.get("track_length", 4655.0)) #e.g., have the standard as the Barcelona GP track, but this ultimately will be specified in the config
         speed_ms = float(state_dict.get("speed", 0.0))
         
         #Forward track progression (i.e. metres traversed along the track)
@@ -317,7 +324,7 @@ class AssettoCorsaActiveVisionEnv(gym.Env):
             
         reward = progress_reward - smoothness_penalty + motion_incentive
         
-        #Lastly, determine out-of-track terminal signals
+        #Lastly, determine out-of-track (OOT) terminal signals
         terminated = bool(state_dict.get("done", False))
         is_out_of_track = bool(state_dict.get("out_of_track", False))
         
@@ -392,8 +399,16 @@ class AssettoCorsaActiveVisionEnv(gym.Env):
         self.client.close()
         
         
-    def seed(self, seed = None):
-        pass
+    def seed(self, seed: Optional[int] = None):
+        
+        self._seed = seed 
+        self.np_random, seed = gym.utils.seeding.np_random(seed)
+        
+        self.action_space.seed(seed)
+        self.observation_space.seed(seed)
+        
+        return [seed]
+       
     
     
     def render(self, mode = "human"):

@@ -1,9 +1,7 @@
 import cv2
 import numpy as np 
 from abc import ABC, abstractmethod
-from typing import Tuple
-
-
+from typing import Any, Dict, Optional, Tuple
 
 
 """
@@ -17,7 +15,9 @@ class BaseSaliencyEngine(ABC):
     @abstractmethod
     def compute_heatmap(self, img_bgr: np.ndarray) -> np.ndarray:
         
-        """Calculates normalized 2D heatmap in range [0.0, 1.0]"""
+        """
+        Calculates normalized 2D heatmap in range [0.0, 1.0]
+        """
         pass
 
 
@@ -226,3 +226,41 @@ class DrivingAssistedSpectralResidualSaliencyEngine(BaseSaliencyEngine):
             heatmap = np.zeros_like(saliency)
 
         return heatmap
+    
+    
+    
+SALIENCY_REGISTRY = {
+    "use": UnbiasedSaliencyEngine,
+    "dasrse": DrivingAssistedSpectralResidualSaliencyEngine,
+    "fine_grained": FineGrainedSaliencyEngine,
+    
+    # Currently Unimplemented
+    # "static_lookahead": StaticLookaheadEngine,
+    # "kinematic": KinematicGazeEngine,
+    # "oracle": TelemetryOracleGazeEngine,
+    # "optical_flow": OpticalFlowSaliencyEngine,
+}
+
+
+def build_saliency_engine(name: str, params: Optional[Dict[str, Any]] = None):
+    
+    """
+    Instantiates a saliency engine through config name (e.g., creates the FineGrainedSaliencyEngine on receiving "fine_grained")
+    """
+    
+    key = name.lower().strip() 
+    
+    if key not in SALIENCY_REGISTRY:
+        
+        available = ", ".join(sorted(SALIENCY_REGISTRY.keys()))
+        raise ValueError(f"Unknown saliency engine: {name}. Please choose from the available: \n\n{available}.")
+    
+    kwargs = dict(params) if params else {}
+    
+    #Convert YAML list [width, height] to a tuple if expected by OpenCV/engine
+    if "processing_dim" in kwargs and isinstance(kwargs["processing_dim"], list):
+        kwargs["processing_dim"] = tuple(kwargs["processing_dim"])
+        
+        
+    return SALIENCY_REGISTRY[key](**kwargs)
+    
