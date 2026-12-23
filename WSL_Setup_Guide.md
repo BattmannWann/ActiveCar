@@ -9,29 +9,30 @@ This guide explains how to set up and run Assetto Corsa via Steam/Proton inside 
 Before proceeding, ensure your Windows host and WSL2 environment are configured for GUI and GPU passthrough:
 
 1. **Host Driver**: Install the latest **NVIDIA Windows Graphics Driver** on your host Windows OS (do **NOT** install an NVIDIA display driver inside WSL2).
+
 2. **WSL2 GUI (WSLg)**: Ensure you are on Windows 11 (or Windows 10 Build 19044+) so WSLg is enabled.
-3. **Verify GPU in WSL2**:
-Open your Ubuntu WSL2 terminal and check that NVIDIA CUDA/drivers are accessible:
-```bash
-nvidia-smi
 
-```
+3. **Verify GPU in WSL2**: Open your Ubuntu WSL2 terminal and check that NVIDIA CUDA/drivers are accessible:
 
+   ```bash
+   nvidia-smi
+
+   ```
 
 4. **Install System Dependencies**:
-```bash
-sudo apt update && sudo apt install -y \
-  build-essential \
-  libgl1-mesa-dri \
-  libgl1-mesa-glx \
-  zenity \
-  python3-pip \
-  git \
-  wget \
-  curl
 
-```
+   ```bash
+   sudo apt update && sudo apt install -y \
+   build-essential \
+   libgl1-mesa-dri \
+   libgl1-mesa-glx \
+   zenity \
+   python3-pip \
+   git \
+   wget \
+   curl
 
+   ```
 
 
 ---
@@ -58,17 +59,18 @@ steam &
 ### **1.2 Download & Run ProtonUp-Qt**
 
 1. Download the AppImage:
-```bash
-wget https://github.com/DavidoTek/ProtonUp-Qt/releases/download/v2.10.0/ProtonUp-Qt-2.10.0-x86_64.AppImage
-chmod +x ProtonUp-Qt*.AppImage
-./ProtonUp-Qt*.AppImage
 
-```
+   ```bash
+   wget https://github.com/DavidoTek/ProtonUp-Qt/releases/download/v2.10.0/ProtonUp-Qt-2.10.0-x86_64.AppImage
+   chmod +x ProtonUp-Qt*.AppImage
+   ./ProtonUp-Qt*.AppImage
+
+   ```
 
 
 2. In ProtonUp-Qt:
-* Select **Install for: Steam** (it will auto-detect `~/.local/share/Steam/compatibilitytools.d/`).
-* Click **Add version** $\rightarrow$ **GE-Proton** $\rightarrow$ **GE-Proton9-2** $\rightarrow$ **Install**.
+   * Select **Install for: Steam** (it will auto-detect `~/.local/share/Steam/compatibilitytools.d/`).
+   * Click **Add version** $\rightarrow$ **GE-Proton** $\rightarrow$ **GE-Proton9-2** $\rightarrow$ **Install**.
 
 
 3. Restart Steam (`killall steam && steam &`).

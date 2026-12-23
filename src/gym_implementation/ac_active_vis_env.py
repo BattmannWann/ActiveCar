@@ -378,6 +378,10 @@ class AssettoCorsaActiveVisionEnv(gym.Env):
 
         # Poll next simulation state
         state_dict = self.client.step_sim()
+        
+        if hasattr(self.saliency_engine, "update_context"):
+            self.saliency_engine.update_context(state_dict = state_dict, action = action)
+        
         obs = self._get_active_vision_state()
         
         #Get the reward
