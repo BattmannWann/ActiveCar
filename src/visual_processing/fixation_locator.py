@@ -163,7 +163,7 @@ ROAD_GAUSSIAN_SIGMA = 28.0              # Slightly wider than Tier 1 (24.0) to r
 FLOW_PROC_DIM = (128, 96)               # 1/5 scale of 640x480 (preserves 4:3 aspect ratio). Dense Farneback flow is heavier than FFT,
                                         # so 128x96 keeps computation comfortably inside the real-time budget.
 
-FLOW_SKY_CUTOFF_RATIO = 0.15            # Down-weights the sky and lower cockpit bands where residual vibration/noise can appear.
+FLOW_SKY_CUTOFF_RATIO = 0.30#0.15            # Down-weights the sky and lower cockpit bands where residual vibration/noise can appear.
 FLOW_COCKPIT_CUTOFF_RATIO = 0.58
 
 FLOW_BORDER_ATTENUATION = 0.10          # Scales border flow down to 10% rather than hard zeroing, preventing sharp cliff artefacts
@@ -181,6 +181,13 @@ FLOW_ITERATIONS = 2                     # Fewer than OpenCV's typical 3-5 iterat
 
 FLOW_POLY_N = 5                         # OpenCV's standard documented pairing for Farneback polynomial expansion (poly_n must be 5 or 7;
 FLOW_POLY_SIGMA = 1.1                   # poly_sigma = 1.1 is the recommended value for poly_n = 5).
+
+
+# Add to module constants in fixation_locator.py
+FG_PROC_DIM = (160, 120)          # 1/4 scale (4:3) to cut compute ~16x vs 640x480
+FG_SKY_CUTOFF_RATIO = 0.28        # Suppress sky, clouds, and overhead gantries
+FG_COCKPIT_CUTOFF_RATIO = 0.60    # Suppress steering wheel and dashboard
+FG_MASK_SOFTNESS = 0.06           # Smooth sigmoid roll-off
 
 
 # === ABSTRACT CLASS ===
@@ -270,20 +277,57 @@ class UnbiasedSaliencyEngine(BaseSaliencyEngine):
 
 class FineGrainedSaliencyEngine(BaseSaliencyEngine):
 
-    def __init__(self):
+    def __init__(
+        self, 
+        processing_dim: Tuple[int, int] = FG_PROC_DIM,
+        sky_cutoff_ratio: float = FG_COCKPIT_CUTOFF_RATIO, 
+        cockpit_cutoff_ratio: float = FG_COCKPIT_CUTOFF_RATIO, 
+        mask_softness: float = FG_MASK_SOFTNESS
+        
+    ):
+
         self.saliency = cv2.saliency.StaticSaliencyFineGrained_create()
+        self.processing_dim = tuple(processing_dim)
+
+        self.sky_cutoff_ratio = float(sky_cutoff_ratio)
+        self.cockpit_cutoff_ratio = float(cockpit_cutoff_ratio)
+
+        self.mask_softness = float(mask_softness)
+        self._prior_mask = self._generate_prior(self.processing_dim)
+
+
+    def _generate_prior(self, shape: Tuple[int, int]) -> np.ndarray:
+
+        width, height = shape 
+        y = np.linspace(0.0, 1.0, height, dtype = np.float32)[:, None]
+
+        cockpit_gate = 1.0 / (1.0 + np.exp((y - self.cockpit_cutoff_ratio) / self.mask_softness))
+        sky_gate = 1.0 / (1.0 + np.exp(-(y - self.sky_cutoff_ratio) / self.mask_softness))
+
+        return np.repeat(cockpit_gate * sky_gate, width, axis = 1)
 
 
     def compute_heatmap(self, img_bgr: np.ndarray) -> np.ndarray:
 
-        success, heatmap = self.saliency.computeSaliency(img_bgr)
+        original_h, original_w = img_bgr.shape[:2]
+        small = cv2.resize(img_bgr, self.processing_dim, interpolation = cv2.INTER_AREA)
+
+        success, heatmap = self.saliency.computeSaliency(small)
 
         if not success:
-            return np.zeros(img_bgr.shape[:2], dtype = np.float32)
+            return np.zeros((original_h, original_w), dtype = np.float32)
 
-        # Normalise to [0, 1]
+        heatmap = heatmap.astype(np.float32) * self._prior_mask
+        heatmap = cv2.GaussianBlur(heatmap, SR_SMOOTH_KERNEL, sigmaX = SR_SMOOTH_SIGMA)
+        heatmap = cv2.resize(heatmap, (original_w, original_h), interpolation = cv2.INTER_LINEAR)
+
         min_v, max_v = np.min(heatmap), np.max(heatmap)
-        return (heatmap - min_v) / (max_v - min_v + EPS)
+
+        if max_v > min_v:
+            return (heatmap - min_v) / (max_v - min_v)
+
+        return np.zeros_like(heatmap)
+
 
 
 class DrivingAssistedSpectralResidualSaliencyEngine(BaseSaliencyEngine):

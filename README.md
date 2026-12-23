@@ -5,7 +5,7 @@
 
 ![Figure 1](data/notebooks/diagram_output_DASRSE/activecar_architecture_overview.png)
 
-> overview of the ActiveCar closed-loop pipeline: saliency-guided foveal extraction (96 × 96 RGB), frozen ResNet-18 encoding, and 25 Hz SAC control from $o_{t} \in \mathbb{R}^{514}$ (using the ***DrivingAssistedSpectralResidualSaliencyEngine*** [DASRSE] in this example)
+> Figure 1: overview of the ActiveCar closed-loop pipeline: saliency-guided foveal extraction (96 × 96 RGB), frozen ResNet-18 encoding, and 25 Hz SAC control from $o_{t} \in \mathbb{R}^{514}$ (using the ***DrivingAssistedSpectralResidualSaliencyEngine*** [DASRSE] in this example)
 
 
 ---
@@ -44,7 +44,7 @@ The purpose of this project is to answer the following research question: "*Can 
 ### How Will this be Achieved?
 
 To determine whether a single foveated camera can support high-speed autonomous driving without multi-sensor fusion nor
-reference-line guidance, developed will be a closed-loop active vision RL pipeline integrated with the Assetto Corsa Gym framework and simulator [42], showcased in Figure 1.
+reference-line guidance, developed will be a closed-loop active vision RL pipeline integrated with the Assetto Corsa Gym framework and simulator [42], showcased in [Figure 1.](#activecar). 
 
 
 ---
@@ -121,7 +121,17 @@ This provides absolutely every directory within the project. For more informatio
 
 ## Build Instructions
 
+### Pre-requisites 
 
+This project assumes a Windows 11-based Anaconda environment using an NVIDIA GPU. For others, there is support for Linux through the [WSL Setup Guide](WSL_Setup_Guide.md) and the [Linux Setup Guide by AC Gym](src/assetto_corsa_gym/INSTALL_Linux.md) (which will require some manual setup).
+
+To get started, first clone the repository:
+
+```bash
+git clone https://github.com/BattmannWann/ActiveCar.git
+```
+
+Once the project has been cloned, continue with the following sections.
 
 ---
 
@@ -143,26 +153,68 @@ Specific requirements for packages and versions used can be found [here](require
 
 ### Build Steps
 
-The following assumes a Windows 11 system using Anaconda Prompt. It can be done on **other systems**, but a warning is issued as this has **NOT** been tested:
+#### `setup_project.bat` Method
+
+For ease and proper project integration, this is handled with the `setup_project.bat` script (for Linux, please refer to the [WSL_Setup_Guide.md](WSL_Setup_Guide.md)). To use this, simply enter the following into an Anaconda Prompt:
+
+```bash 
+setup_project.bat
+```
+And then follow the on-screen instructions. This script can create the conda environment, install the dependencies, setup paths, then run some quick tests to ensure that everything was installed accordingly. The script also allows for hardware-specific torch installs, prompting the user whether they want to install for an NVIDIA GPU, CPU only, and the (experimental) AMD GPU support (requires some self-configuration prior).
+
+---
+
+#### Manual Installation
+
+To install this project manually, you will want to complete the following:
 
 ```bash
 
-#Create a venv: Recommendation is to create this OUTSIDE of the git repository directory (i.e. one parent directory level up)
-$ python3 -m venv [enter_venv_name_here]
+#1. Create and activate the conda environment (feel free to change the name)
+conda create -n p309 python=3.9 -y
+conda activate p309
 
-#Activate the venv
-$ source venv_name_here/bin/activate
 
-#Clone the repository
-$ git clone https://github.com/BattmannWann/The-VizDoom-Experience.git
+#2. Change into the ActiveCar directory
+cd ActiveCar
 
-#move into the git directory
-$ cd The-VizDoom-Experience/
 
-#Install the dependencies
-$ pip install -r requirements.txt
+#3. Setup project paths (examples below, may need to set paths to something more specific)
+
+#ROOT
+set "ROOT=%~dp0"
+
+#AC Gym
+set "AC_GYM_DIR=%ROOT%\src\assetto_corsa_gym\assetto_corsa_gym"
+
+#Register discor & AssettoCorsaPlugin via a dedicated .pth file
+set "DISCOR_PARENT=%ROOT%\src\assetto_corsa_gym\algorithm"
+set "AC_PLUGIN_PARENT=%ROOT%\src\assetto_corsa_gym\assetto_corsa_gym"
+
+python -c "import site, os; p = os.path.join(site.getsitepackages()[-1], 'discor_path.pth'); f = open(p, 'w'); [f.write(x + '\n') for x in [r'!DISCOR_PARENT!', r'!AC_PLUGIN_PARENT!'] if os.path.isdir(x)]; f.close(); print('[OK] Wrote:', p)"
+
+
+#4. Install project dependencies
+pip install -e "!AC_GYM_DIR!"
+
+#Pin pip to version 24.0 for gym compatibility
+python -m pip install "pip==24.0"
+
+pip install -r requirements.txt
+
+
+#5. (Optional) Configure an ipykernel to run jupyter notebooks
+python -m ipykernel install --user --name p309 --display-name "Python (p309)"
+
+
+#6. (Optional) Verify correct package installation
+python -c "import torch, gym, cv2, mss, pygetwindow, omegaconf, discor; from AssettoCorsaEnv.ac_client import Client; print('\n===================================================\n[SUCCESS] AssettoCorsaEnv and all modules loaded!\n===================================================')"
 
 ```
+
+---
+
+### Conclusion
 
 And that is all that is needed to build and activate the project dependencies. 
 
@@ -170,13 +222,11 @@ See the following if more information is needed:
 
 - [Installing WSL](https://learn.microsoft.com/en-us/windows/wsl/install#:~:text=Install%20WSL%20command,-You%20can%20now&text=Open%20PowerShell%20in%20administrator%20mode,command%2C%20then%20restart%20your%20machine.&text=This%20command%20will%20enable%20the,the%20Ubuntu%20distribution%20of%20Linux.)
 
+- [Project WSL Installation/Setup Guide](WSL_Setup_Guide.md)
 
+- [Installing PyTorch for use with an AMD GPU](https://rocm.docs.amd.com/projects/ai-ecosystem/en/latest/frameworks/pytorch/install.html?rocm-ver=10.2.0&fam=all&os=linux&pytorch-ver=2.15.0&i=docker&w=compute)
 
-<br>
-
-#### Alternative Method
-
-The `setup_project.sh` script, found in project root, has a function that will handle the creation of a virtual environment for you, installing dependencies and activating it.
+- [AC Gym's Linux Installation Guide](src/assetto_corsa_gym/INSTALL_Linux.md)
 
 ---
 
@@ -211,7 +261,7 @@ Please consult the [`User Manual`]() for step-by-step instructions on how to use
 
 ## Support
 
-Please feel free to contact me regarding any queries, issues, or concerns using the [issues page](https://github.com/BattmannWann/The-VizDoom-Experience/issues) or through email: 2682261s@gmail.com | 2682261s@student.gla.ac.uk
+Please feel free to contact me regarding any queries, issues, or concerns using the [issues page](https://github.com/BattmannWann/ActiveCar/issues) or through email: 2682261s@gmail.com | 2682261s@student.gla.ac.uk
 
 I am more than happy to discuss the project at any stage and provide demonstrations.
 
